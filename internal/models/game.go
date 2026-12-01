@@ -12,7 +12,7 @@ import (
 type Game struct {
 	ID                string     `json:"id" bson:"_id,omitempty"`
 	ExternalID        *string    `json:"externalId" bson:"externalId"`
-	OwnerID           string     `json:"ownerID" bson:"ownerID"`
+	OwnerID           string     `json:"ownerId" bson:"ownerId"`
 	Map               MapSummary `json:"map" bson:"map"`
 	Board             []Province `json:"board" bson:"board"`
 	Players           []Player   `json:"players" bson:"players"`
@@ -231,16 +231,21 @@ func (g *Game) AssignSpecificPlayers(userID string, playerNames []string) ([]*Pl
 
 	results := make([]*Player, 0)
 	for _, name := range playerNames {
-		index := players[name]
+		index, ok := players[name]
+		if !ok {
+			return nil, fmt.Errorf("unknown or duplicate player name %q", name)
+		}
+		delete(players, name)
 		player := &g.Players[index]
 
 		if player.UserID != nil {
 			return nil, fmt.Errorf("%s is already assigned.", name)
 		}
+		results = append(results, player)
+	}
+	for _, player := range results {
 		player.UserID = &userID
 		player.IsPlaying = true
-
-		results = append(results, player)
 	}
 
 	return results, nil
@@ -281,6 +286,9 @@ func (g *Game) AssignRandomPlayers(userID string) ([]*Player, error) {
 		unassignedCombos = append(unassignedCombos, names)
 	}
 
+	if len(unassignedCombos) == 0 {
+		return nil, fmt.Errorf("no available player combination")
+	}
 	selected, err := rand.Int(rand.Reader, big.NewInt(int64(len(unassignedCombos))))
 	if err != nil {
 		return nil, err

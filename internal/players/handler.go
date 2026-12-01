@@ -6,6 +6,7 @@ import (
 	"diplomacy-api/internal/http"
 	"diplomacy-api/internal/models"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -86,7 +87,10 @@ func (h *Handler) Create(ctx context.Context, event events.APIGatewayV2HTTPReque
 		}), err
 	}
 
-	if err := h.gameRepo.Update(ctx, g); err != nil {
+	if err := h.gameRepo.AssignPlayers(ctx, gameID, req.UserID, players); err != nil {
+		if errors.Is(err, game.ErrConflict) {
+			return http.Conflict("Player assignments changed. Reload and retry."), nil
+		}
 		return http.InternalServerError(err), err
 	}
 
@@ -114,6 +118,7 @@ func (h *Handler) Update(ctx context.Context, event events.APIGatewayV2HTTPReque
 	if !ok {
 		return invalidPlayerID(playerID)
 	}
+	before := *existing
 	*existing = player
 
 	if err := g.Valid(); err != nil {
@@ -122,7 +127,10 @@ func (h *Handler) Update(ctx context.Context, event events.APIGatewayV2HTTPReque
 		}), err
 	}
 
-	if err := h.gameRepo.Update(ctx, g); err != nil {
+	if err := h.gameRepo.UpdatePlayer(ctx, gameID, before, player); err != nil {
+		if errors.Is(err, game.ErrConflict) {
+			return http.Conflict("Player changed during update. Reload and retry."), nil
+		}
 		return http.InternalServerError(err), err
 	}
 
@@ -142,6 +150,7 @@ func (h *Handler) Delete(ctx context.Context, event events.APIGatewayV2HTTPReque
 	if !ok {
 		return invalidPlayerID(playerID)
 	}
+	before := *player
 	player.IsPlaying = false
 
 	if err := g.Valid(); err != nil {
@@ -150,7 +159,10 @@ func (h *Handler) Delete(ctx context.Context, event events.APIGatewayV2HTTPReque
 		}), err
 	}
 
-	if err := h.gameRepo.Update(ctx, g); err != nil {
+	if err := h.gameRepo.DeactivatePlayer(ctx, gameID, before); err != nil {
+		if errors.Is(err, game.ErrConflict) {
+			return http.Conflict("Player changed during removal. Reload and retry."), nil
+		}
 		return http.InternalServerError(err), err
 	}
 

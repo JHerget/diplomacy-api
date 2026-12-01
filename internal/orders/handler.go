@@ -7,6 +7,7 @@ import (
 	"diplomacy-api/internal/models"
 	"diplomacy-api/internal/utils"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -139,20 +140,15 @@ func (h *Handler) Create(ctx context.Context, event events.APIGatewayV2HTTPReque
 		return http.InternalServerError(err), err
 	}
 
-	savedOrder := models.Order{
+	sheet := models.Order{
 		ID:          id,
 		PlayerName:  order.PlayerName,
 		CreatedDate: int(time.Now().UTC().Unix()),
 		Value:       order.Value,
 	}
 
-	existing, ok := turn.FindPlayerOrder(savedOrder.PlayerName)
-	if !ok {
-		turn.Orders = append(turn.Orders, savedOrder)
-	} else {
-		savedOrder.ID = existing.ID
-		savedOrder.CreatedDate = existing.CreatedDate
-		*existing = savedOrder
+	if err := sheet.Valid(); err != nil {
+		return http.BadRequest(&http.Error{Message: err.Error()}), err
 	}
 
 	if err := g.Valid(); err != nil {
@@ -161,12 +157,26 @@ func (h *Handler) Create(ctx context.Context, event events.APIGatewayV2HTTPReque
 		}), err
 	}
 
-	if err := h.gameRepo.Update(ctx, g); err != nil {
+	g, err = h.gameRepo.SavePlayerOrders(ctx, gameID, turn, sheet)
+	if errors.Is(err, game.ErrConflict) {
+		return http.Conflict("Turn or player changed during order submission. Reload and retry."), nil
+	}
+	if err != nil {
 		return http.InternalServerError(err), err
 	}
 
-	validFormatCommands := GetCommands([]models.Order{savedOrder})
-	allCommands := ListCommands([]models.Order{savedOrder})
+	turn, ok = g.FindTurn(turnID)
+	if !ok {
+		err := errors.New("submitted turn missing from updated game")
+		return http.InternalServerError(err), err
+	}
+	savedOrder, ok := turn.FindPlayerOrder(sheet.PlayerName)
+	if !ok {
+		err := errors.New("submitted order missing from updated turn")
+		return http.InternalServerError(err), err
+	}
+	validFormatCommands := GetCommands([]models.Order{*savedOrder})
+	allCommands := ListCommands([]models.Order{*savedOrder})
 	_, results := ValidateGameCommands(validFormatCommands, g, turn)
 	for _, command := range allCommands {
 		if !command.Valid {

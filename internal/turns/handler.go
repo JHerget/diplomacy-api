@@ -8,6 +8,7 @@ import (
 	"diplomacy-api/internal/models"
 	"diplomacy-api/internal/platform/aws"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -147,6 +148,7 @@ func (h *Handler) Update(ctx context.Context, event events.APIGatewayV2HTTPReque
 	if !ok {
 		return invalidTurnID(turnID)
 	}
+	before := *existing
 	*existing = turn
 
 	if err := g.Valid(); err != nil {
@@ -155,7 +157,10 @@ func (h *Handler) Update(ctx context.Context, event events.APIGatewayV2HTTPReque
 		}), err
 	}
 
-	if err := h.gameRepo.Update(ctx, g); err != nil {
+	if err := h.gameRepo.UpdateTurn(ctx, gameID, before, turn); err != nil {
+		if errors.Is(err, game.ErrConflict) {
+			return http.Conflict("Turn changed during update. Reload and retry."), nil
+		}
 		return http.InternalServerError(err), err
 	}
 
@@ -171,13 +176,21 @@ func (h *Handler) Delete(ctx context.Context, event events.APIGatewayV2HTTPReque
 		return http.InternalServerError(err), err
 	}
 
+	existing, ok := g.FindTurn(turnID)
+	if !ok {
+		return invalidTurnID(turnID)
+	}
+	before := *existing
 	if err := g.RemoveTurn(turnID); err != nil {
 		return http.BadRequest(&http.Error{
 			Message: err.Error(),
 		}), err
 	}
 
-	if err := h.gameRepo.Update(ctx, g); err != nil {
+	if err := h.gameRepo.DeleteTurn(ctx, gameID, before); err != nil {
+		if errors.Is(err, game.ErrConflict) {
+			return http.Conflict("Turn changed during removal. Reload and retry."), nil
+		}
 		return http.InternalServerError(err), err
 	}
 

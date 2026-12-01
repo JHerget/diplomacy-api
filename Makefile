@@ -25,7 +25,7 @@ build: format
 	cd dist/test && zip ../test.zip bootstrap
 
 test: build
-	go test -count=1 -timeout=60s ./tests
+	go test -count=1 -timeout=60s ./...
 
 publish: test
 	terraform -chdir=terraform apply
