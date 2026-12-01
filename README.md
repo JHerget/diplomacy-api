@@ -28,11 +28,7 @@ go run ./cmd/local
 
 ## Play a turn
 
-Open [diplomacy.http](diplomacy.http) in VS Code with REST Client. Select **Send Request** above each request you want to run. Named responses supply the map, game, and turn IDs. For AWS, set `@baseUrl` to the value of `terraform -chdir=terraform output -raw base_url`.
-
-1. **Choose a map.** List the maps. If the classic map exists, copy its `id` into `@mapId`. Otherwise, send the create-map and image-upload requests. For Lambda, upload the PNG to `s3://diplomacy-maps/<mapId>.png` using S3.
-2. **Create a game and claim powers.** The example sets seven players and daily turns at midnight UTC. Use 2–7 players, a positive number of days per turn, Unix seconds for `startDate`, a start hour of 0–23, and a UTC offset in hours. Set `externalId` for SQS channel notifications. Send the join request once per user. Omit `playerNames` for a random assignment.
-3. **Open a turn and submit orders.** Check existing turns first. If the daily scheduler already opened one, set `@turnId` to the latest turn’s `id`. Otherwise, send the open-turn request. Submit one comma-separated sheet per power, check each command’s `valid` and `error` fields, and resend the whole sheet to revise it.
+Use the game ID and current turn ID for the power you control. Set `baseUrl` to `http://localhost:8080/v1` locally or to the deployed API's `base_url`.
 
 ```http
 ### Submit France's orders
@@ -45,7 +41,7 @@ Content-Type: application/json
 }
 ```
 
-Once every active power has submitted or the deadline passes, send the open-turn request again or wait for the daily check. Then fetch the board to see the result. Use the new turn ID for the next round.
+Each power submits one comma-separated order sheet per turn. Check each command’s `valid` and `error` fields. To revise orders, resend the complete sheet before the turn advances.
 
 ### Order notation
 
@@ -61,23 +57,7 @@ Use `A` for army, `F` for fleet, and the map's three-letter province IDs. Fleets
 
 See the [adjudication rules](assets/rules.md) and [tested examples and house rules](tests/testing.md).
 
-## HTTP routes
-
-Paths are relative to the `/v1` base URL. For `PUT`, send the full resource, including the matching body `id` for games and maps.
-
-| Resource | Methods |
-| --- | --- |
-| `/maps` · `/maps/{mid}` | GET, POST collection · GET, PUT item (also DELETE on Lambda) |
-| `/maps/{mid}/image` | GET PNG · POST PNG locally |
-| `/games` · `/games/{gid}` | GET, POST collection · GET, PUT item (also DELETE locally) |
-| `/games/{gid}/board` | GET rendered PNG |
-| `/games/{gid}/players` · `/games/{gid}/players/{pid}` | GET, POST collection · GET, PUT, DELETE item (deactivates the power) |
-| `/games/{gid}/turns` · `/games/{gid}/turns/{tid}` | GET, POST collection · GET, PUT, DELETE item |
-| `/games/{gid}/turns/{tid}/orders` | GET sheets · POST or replace a power's sheet |
-| Under `…/orders` | GET `/{oid}` for one sheet · GET `/commands` or `/{oid}/commands` for syntax checks |
-| `/test` | GET Lambda smoke test |
-
-The games list accepts the query parameters `external_id` and `in_progress`. For request and response fields, see the [Go models](internal/models). The [API Gateway route definitions](terraform/openapi.json) also declare image upload and game deletion, which currently work only through the local HTTP server.
+For the full API, see the [route definitions](terraform/openapi.json) and [Go models](internal/models).
 
 ## Deploy to AWS
 
@@ -97,9 +77,11 @@ When migrating existing local state, use `terraform -chdir=terraform init -migra
 
 | Command | Effect |
 | --- | --- |
-| `make format` / `make tidy` | Format Go source / tidy Go module dependencies |
+| `make format` | Format Go source with `gofmt -w .` |
+| `make tidy` | Update Go module dependencies with `go mod tidy` |
 | `make build` | Format source, replace `dist/`, build `dist/local`, and package seven Linux ARM64 Lambda ZIPs |
-| `make test` / `make run` | Build and run the full test suite / then start the local server |
+| `make test` | Build and run the full test suite with `go test -count=1 -timeout=60s ./...` |
+| `make run` | Build, test, and start the local API on port 8080 |
 | `make publish` | Build, test, and run Terraform apply |
 | `make setup` | Build, test, install, enable, and restart the Linux systemd service |
 
